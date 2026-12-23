@@ -56,9 +56,22 @@
   <div class="seg three"><button data-set="who,top">채팅처럼</button><button data-set="who,hide">이름 숨김</button><button data-set="who,inline">원래대로</button></div>
   <div id="names-box"><p class="label">누가 누구인지 (누르면 바뀜, 이 책만)</p><div id="names"></div></div>
   <p class="label">별표로 감싼 *지문*</p>
-  <div class="seg three"><button data-set="act,italic">기울임</button><button data-set="act,dim">흐리게만</button><button data-set="act,plain">본문처럼</button></div>
+  <div class="seg three"><button data-set="act,italic">기울임</button><button data-set="act,dim">색만</button><button data-set="act,plain">본문처럼</button></div>
   <p class="label">배경</p>
   <div class="seg"><button data-set="theme,auto">자동</button><button data-set="theme,light">밝게</button><button data-set="theme,sepia">종이</button><button data-set="theme,dark">어둡게</button></div>
+  <button id="color-btn" class="turn">글자색, 배경색 바꾸기</button>
+</div></dialog>
+<dialog id="colors"><div class="sheet"><header><h2>색</h2><button data-close>닫기</button></header>
+  <div id="sample"><p class="ct">캐릭터의 대사</p><p class="ct"><i>캐릭터의 지문</i></p><p class="mt">유저의 대사</p><p class="mt"><i>유저의 지문</i></p></div>
+  <p id="contrast" class="note" role="status"></p>
+  <div id="slots">
+    <button data-slot="ct">캐릭터 대사<i></i></button><button data-slot="mt">유저 대사<i></i></button>
+    <button data-slot="ca">캐릭터 지문<i></i></button><button data-slot="ma">유저 지문<i></i></button>
+    <button data-slot="bg">배경<i></i></button>
+  </div>
+  <div id="palette"></div>
+  <div class="custom"><input id="pick" type="color" aria-label="직접 고르기"><input id="hex" type="text" maxlength="7" autocapitalize="characters" autocomplete="off" spellcheck="false" aria-label="색 코드"><button id="slot-reset">이 색만 기본값</button></div>
+  <button id="color-reset" class="turn">색 전체 초기화</button>
 </div></dialog>
 <div id="toast" role="status"></div>
 <script src="parser.js"></script>

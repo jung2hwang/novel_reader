@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = 'novel-reader-4'; // 파일을 고치면 숫자를 올린다
+const VERSION = 'novel-reader-5'; // 파일을 고치면 숫자를 올린다
 const FILES = ['./', 'index.html', 'style.css', 'parser.js', 'app.js', 'manifest.json', 'icon-180.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(
   caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())

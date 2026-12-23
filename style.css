@@ -45,10 +45,15 @@ header{display:flex;align-items:center;justify-content:space-between}
 #text h1,#text h2,#text h3,#text h4{line-height:1.4;margin:1.6em 0 .8em}
 #text h1{font-size:1.5em}#text h2{font-size:1.3em}#text h3{font-size:1.15em}#text h4{font-size:1em}
 #text p,#text blockquote p{margin-bottom:.35em}
-#text b,#text strong{font-weight:800;color:var(--strong)}
-#text i,#text em{color:var(--dim)}
+#text{color:var(--ct,var(--fg))}
+#text .me{color:var(--mt,var(--fg))}
+#text b,#text strong{font-weight:800;color:var(--ct,var(--strong))}
+#text .me :is(b,strong){color:var(--mt,var(--strong))}
+#text i,#text em{color:var(--ca,var(--dim))}
+#text .me :is(i,em){color:var(--ma,var(--dim))}
+#text :is(i,em) :is(b,strong){color:inherit}
 :root:not([data-act=italic]) #text :is(i,em){font-style:normal}
-:root[data-act=plain] #text :is(i,em){color:inherit}
+:root[data-act=plain] #text :is(p,div,blockquote,h1,h2,h3,h4) :is(i,em){color:inherit}
 #text a{color:var(--accent)}
 #text .who{font-size:.85em;line-height:1.4;font-weight:700;color:var(--accent);margin:2.2em 0 .4em}
 #text .me{margin:0 0 0 14%;padding:.15em .9em;background:var(--soft)}
@@ -107,3 +112,26 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 .seg .now{border:2px solid var(--accent);font-weight:600}
 #toast{position:fixed;left:20px;right:20px;bottom:calc(env(safe-area-inset-bottom) + 70px);z-index:9;text-align:center;pointer-events:none}
 #toast span{display:inline-block;background:var(--fg);color:var(--bg);border-radius:10px;padding:10px 16px;font-size:15px}
+
+#sample{border:1px solid var(--line);border-radius:12px;padding:12px 14px;font-weight:var(--weight);font-size:var(--size);line-height:1.7}
+#sample p{margin:0}
+#sample .ct{color:var(--ct,var(--fg))}
+#sample .mt{color:var(--mt,var(--fg))}
+#sample .mt{background:var(--soft);padding:0 10px;margin-left:14%}
+#sample .ct i{color:var(--ca,var(--dim))}
+#sample .mt i{color:var(--ma,var(--dim))}
+:root:not([data-act=italic]) #sample i{font-style:normal}
+:root[data-act=plain] #sample p i{color:inherit}
+#contrast{margin:8px 0;min-height:1.6em}
+#slots{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#slots button{display:flex;align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:10px}
+#slots .now{border:2px solid var(--accent);font-weight:600}
+#slots i{width:26px;height:26px;border-radius:6px;border:1px solid var(--dim)}
+#palette{display:grid;grid-template-columns:repeat(8,1fr);gap:6px;margin:14px 0}
+#palette button{min-height:0;height:36px;padding:0;border-radius:8px;border:1px solid var(--line)}
+#palette .now{outline:3px solid var(--accent);outline-offset:1px}
+.custom{display:flex;gap:8px;align-items:center}
+.custom input{height:44px;border:1px solid var(--line);border-radius:10px;background:var(--soft);color:inherit}
+#pick{width:56px;padding:4px}
+#hex{flex:1;min-width:0;font:inherit;font-size:16px;text-align:center}
+.custom button{background:var(--soft);border-radius:10px;font-size:15px;white-space:nowrap}

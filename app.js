@@ -425,12 +425,12 @@ document.querySelectorAll('dialog').forEach(d => d.addEventListener('click', e =
 }));
 
 const LIMIT = { size: [14, 32], lead: [1.3, 2.6], pad: [2, 50], wait: [0.1, 2] };
-let prefs = { size: 17, lead: 2.1, pad: 10, bold: true, act: 'italic', who: 'top', flow: 'scroll', amount: '0.25', wait: 0.3, theme: 'dark' };
+let prefs = { size: 17, lead: 2.1, pad: 10, bold: true, act: 'italic', who: 'top', flow: 'scroll', amount: '0.25', wait: 0.3, colors: {}, theme: 'dark' };
 try { prefs = { ...prefs, ...JSON.parse(localStorage.prefs || '{}') }; } catch {}
 const darkMq = matchMedia('(prefers-color-scheme: dark)');
 function applyPrefs() {
   const line = cur && cur.book.line, r = document.documentElement;
-  r.dataset.theme = prefs.theme === 'auto' ? (darkMq.matches ? 'dark' : 'light') : prefs.theme;
+  applyColors();
   r.style.setProperty('--size', prefs.size + 'px');
   r.classList.toggle('paged', !!cur && paged());
   $('o-wait').textContent = prefs.wait.toFixed(1); $('ring-box').hidden = !paged();
@@ -438,15 +438,83 @@ function applyPrefs() {
   r.style.setProperty('--weight', prefs.bold ? 600 : 400); $('bold').checked = prefs.bold;
   r.style.setProperty('--lead', prefs.lead);
   r.style.setProperty('--pad', prefs.pad + 'px');
-  document.querySelector('meta[name=theme-color]').content = getComputedStyle(r).getPropertyValue('--bg').trim();
   $('o-size').textContent = prefs.size; $('o-lead').textContent = prefs.lead.toFixed(1); $('o-pad').textContent = prefs.pad;
   document.querySelectorAll('[data-set]').forEach(b => {
-    const [k, v] = b.dataset.set.split(','), on = prefs[k] === v;
+    const [k, v] = b.dataset.set.split(','), on = prefs[k] === v && !(k === 'theme' && prefs.colors.bg);
     b.classList.toggle('now', on); b.setAttribute('aria-pressed', on);
   });
   if (cur) { cur.book.line = line; showNames(); redraw(); }
 }
-function setPref(k, v) { prefs[k] = v; localStorage.prefs = JSON.stringify(prefs); applyPrefs(); }
+/* 색: prefs.colors에 직접 고른 것만 담고, 없으면 배경 테마의 기본색을 쓴다 */
+const PALETTE = `000000 484848 5A5A5A 787878 A0A0A0 C2C2C2 EEEEEE FFFFFF
+E6BFC0 FFCABF FFEEC5 E2F0D5 B8E6E0 B9E9FF CFD3F0 E1BFE7
+C76C6C FF8C69 FFCE4A B0D788 83CCC5 58CCFF 9FA9D8 BA6AC8
+AF3032 FF5430 FFA028 80B54A 2EA698 1AA9F4 5C6BC0 9C2EB0
+992325 DB4A27 FF7022 568D35 13897A 1187D2 3A4BAB 6A2297
+7B1D1E AD381D CB591B 456F2A 0F6D60 0D6CA6 2E3B85 541B79
+611718 802B16 984312 385822 0B4D44 0A527E 232D65 3F145A`.split(/\s+/).map(c => '#' + c);
+const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const lum = h => { const [r, g, b] = rgb(h).map(v => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+const mix = (h, to, k) => 'rgb(' + rgb(h).map(v => Math.round(v + (to - v) * k)).join(',') + ')';
+let slot = 'ct';
+function applyColors() {
+  const r = document.documentElement, c = prefs.colors, set = (k, v) => v ? r.style.setProperty(k, v) : r.style.removeProperty(k);
+  // 배경을 직접 고르면 밝기에 맞춰 버튼과 기본 글자색을 고르고, 말풍선과 선은 배경에서 만든다
+  const dark = c.bg && contrast(c.bg, '#FFFFFF') >= contrast(c.bg, '#000000');
+  r.dataset.theme = c.bg ? (dark ? 'dark' : 'light') : prefs.theme === 'auto' ? (darkMq.matches ? 'dark' : 'light') : prefs.theme;
+  set('--bg', c.bg);
+  set('--soft', c.bg && mix(c.bg, dark ? 255 : 0, dark ? 0.11 : 0.06));
+  set('--line', c.bg && mix(c.bg, dark ? 255 : 0, 0.2));
+  set('--dim', c.bg && mix(c.bg, dark ? 255 : 0, 0.62));
+  for (const k of ['ct', 'ca', 'mt', 'ma']) set('--' + k, c[k]);
+  document.querySelector('meta[name=theme-color]').content = colorOf('bg');
+}
+// 지금 실제로 보이는 색 (#RRGGBB)
+function colorOf(k) {
+  if (prefs.colors[k]) return prefs.colors[k];
+  const v = getComputedStyle(document.documentElement).getPropertyValue({ bg: '--bg', ct: '--fg', mt: '--fg', ca: '--dim', ma: '--dim' }[k]).trim();
+  const m = v.match(/^rgb\((\d+), ?(\d+), ?(\d+)\)$/);
+  const h = m ? '#' + m.slice(1).map(x => (+x).toString(16).padStart(2, '0')).join('') : v;
+  return (h.length === 4 ? '#' + [...h.slice(1)].map(x => x + x).join('') : h).toUpperCase();
+}
+function showColors(keepHex) {
+  const now = colorOf(slot);
+  document.querySelectorAll('[data-slot]').forEach(b => {
+    b.classList.toggle('now', b.dataset.slot === slot); b.setAttribute('aria-pressed', b.dataset.slot === slot);
+    b.lastElementChild.style.background = colorOf(b.dataset.slot);
+  });
+  for (const b of $('palette').children) b.classList.toggle('now', b.dataset.c === now);
+  $('pick').value = now.toLowerCase();
+  if (!keepHex) $('hex').value = now;
+  const names = { ct: '캐릭터 대사', ca: '캐릭터 지문', mt: '유저 대사', ma: '유저 지문' };
+  const weak = Object.keys(names).filter(k => contrast(colorOf(k), colorOf('bg')) < 3).map(k => names[k]);
+  $('contrast').textContent = weak.length ? '배경과 색이 비슷해서 잘 안 보일 수 있어: ' + weak.join(', ') : '';
+}
+function setColor(v, keepHex) {
+  prefs.colors = { ...prefs.colors };
+  if (v) prefs.colors[slot] = v.toUpperCase(); else delete prefs.colors[slot];
+  // '본문처럼'은 지문 색을 쓰지 않으므로, 지문 색을 고르면 '색만'으로 바꾼다
+  const plain = v && (slot === 'ca' || slot === 'ma') && prefs.act === 'plain';
+  if (plain || slot === 'bg') setPref('act', plain ? 'dim' : prefs.act);
+  else { localStorage.prefs = JSON.stringify(prefs); applyColors(); }
+  showColors(keepHex);
+}
+$('palette').replaceChildren(...PALETTE.map(c => {
+  const b = document.createElement('button');
+  b.dataset.c = c; b.style.background = c; b.setAttribute('aria-label', c);
+  b.onclick = () => setColor(c);
+  return b;
+}));
+document.querySelectorAll('[data-slot]').forEach(b => b.onclick = () => { slot = b.dataset.slot; showColors(); });
+$('color-btn').onclick = () => { showColors(); $('colors').showModal(); };
+$('pick').oninput = () => setColor($('pick').value);
+$('hex').oninput = () => { const m = /^#?([0-9a-f]{6})$/i.exec($('hex').value.trim()); if (m) setColor('#' + m[1], true); };
+$('hex').onblur = () => showColors();
+$('slot-reset').onclick = () => setColor(null);
+$('color-reset').onclick = () => { setPref('colors', {}); showColors(); };
+
+function setPref(k, v) { prefs[k] = v; if (k === 'theme') { prefs.colors = { ...prefs.colors }; delete prefs.colors.bg; } localStorage.prefs = JSON.stringify(prefs); applyPrefs(); }
 document.querySelectorAll('[data-step]').forEach(b => b.onclick = () => {
   const [k, d] = b.dataset.step.split(',');
   setPref(k, Math.min(LIMIT[k][1], Math.max(LIMIT[k][0], Math.round((prefs[k] + +d) * 10) / 10)));
