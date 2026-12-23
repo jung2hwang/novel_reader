@@ -143,7 +143,8 @@ async function loadBook(book) {
   // at[i] = i번째 줄 앞까지의 글자 수. 퍼센트를 글자 기준으로 계산한다
   const at = new Float64Array(lines.length + 1);
   lines.forEach((l, i) => { at[i + 1] = at[i] + l.length + 1; });
-  cur = { book, lines, at, ...Parser.index(lines), page: -1, who: Parser.speakers(lines, book.title) };
+  const who = Parser.speakers(lines, book.title);
+  cur = { book, lines, at, ...Parser.index(lines, book.names || who.auto), page: -1, who };
   book.at = Date.now();
   $('title').textContent = book.title;
   $('library').hidden = true; $('reader').hidden = false;
@@ -157,7 +158,7 @@ function showPage(n) {
   if (anim) { cancelAnimationFrame(anim.id); anim = null; }
   cur.page = n;
   const p = cur.pages[n];
-  $('text').innerHTML = Parser.render(cur.lines, p.start, p.end, false, prefs.who === 'inline' ? null : cur.book.names || cur.who.auto);
+  $('text').innerHTML = Parser.render(cur.lines, p.start, p.end, false, prefs.who === 'inline' ? null : cur.book.names || cur.who.auto, cur.who.tails);
   $('prev').hidden = n === 0;
   $('next').hidden = n === cur.pages.length - 1;
 }
@@ -237,10 +238,14 @@ function textLines(from, to) {
     if (bottom < from) continue;
     if (top > to) break;
     if (el.classList.contains('who')) { if (r.height) label = top; continue; }
-    let rects = [r];
-    if (!/^(HR|PRE|DIV)$/.test(el.tagName) || el.classList.contains('li')) {
-      const g = document.createRange(); g.selectNodeContents(el);
-      rects = [...g.getClientRects()].filter(x => x.height && x.width);
+    let rects = [];
+    if (el.tagName === 'HR') rects = [r];
+    else if (el.classList.contains('table')) rects = [...el.querySelectorAll('tr')].map(x => x.getBoundingClientRect());
+    else {
+      // 글자만 잰다. 상자까지 재면 긴 인용문이나 목록이 한 줄로 합쳐진다
+      const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), g = document.createRange();
+      while (w.nextNode()) { g.selectNodeContents(w.currentNode); rects.push(...g.getClientRects()); }
+      rects = rects.filter(x => x.height && x.width);
     }
     const lines = [];
     for (const x of rects.sort((a, b) => a.top - b.top)) {
@@ -257,7 +262,8 @@ function textLines(from, to) {
 const cutLine = () => textLines(scrollY + viewTop(), scrollY + innerHeight + 400).find(l => l.bottom > scrollY + viewBottom() + 1);
 function mask() {
   if (!paged()) return;
-  const c = cutLine();
+  let c = cutLine();
+  if (c && c.bottom - c.top > (viewBottom() - viewTop()) * 0.9) c = null; // 화면보다 큰 것은 가리지 않는다
   $('mask-bottom').style.height = Math.max(0, innerHeight - (c ? Math.max(c.top - scrollY - 2, viewTop()) : viewBottom())) + 'px';
 }
 let anim = null; // {to, id}

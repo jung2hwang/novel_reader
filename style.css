@@ -69,9 +69,12 @@ header{display:flex;align-items:center;justify-content:space-between}
 #text blockquote>:last-child{margin-bottom:0}
 #text blockquote p{margin-top:0}
 #text .li{display:flex;gap:.5em}
-#text code,#text pre{font-family:ui-monospace,Menlo,"Apple SD Gothic Neo",monospace;font-size:.88em;background:var(--soft);border-radius:4px}
+#text code,#text .code{font-family:ui-monospace,Menlo,"Apple SD Gothic Neo",monospace;font-size:.88em;background:var(--soft);border-radius:4px}
 #text code{padding:.1em .3em}
-#text pre{padding:.9em 1em;margin:1em 0;white-space:pre-wrap;border-radius:8px}
+#text .code{margin:0;padding:0 1em;border-radius:0;white-space:pre-wrap}
+#text .code.first{margin-top:1em;padding-top:.7em;border-radius:8px 8px 0 0}
+#text .code.last{margin-bottom:1em;padding-bottom:.7em;border-radius:0 0 8px 8px}
+#text .code.first.last{border-radius:8px}
 #text .table{overflow-x:auto;margin:1em 0}
 #text table{border-collapse:collapse;font-size:.9em;line-height:1.5}
 #text th,#text td{border:1px solid var(--line);padding:.4em .7em;text-align:left;min-width:4.5em}

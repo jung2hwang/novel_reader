@@ -20,9 +20,15 @@ const Parser = (() => {
     return t.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n').replace(/[\0\ue000\ue001]/g, '');
   }
 
-  const FENCE = /^\s*```/;
-  function closeFence(lines, i, end) {
-    for (let j = i + 1; j < end && j < i + 2000; j++) if (/^\s*```\s*$/.test(lines[j])) return j;
+  // 코드 상자(```). 채팅 기록은 "이름: 글 ```"처럼 줄 끝에서도 열리므로, ```가 홀수 번 나온 줄을 열고 닫는 줄로 본다
+  const ticks = l => l.split('```').length - 1;
+  const isFence = l => ticks(l) % 2 === 1;
+  // 닫는 줄 번호. 다음 사람 말로는 넘어가지 않는다
+  function closeFence(lines, i, end, stop) {
+    for (let j = i + 1; j < end && j < i + 2000; j++) {
+      if (stop && stop(lines[j])) return -1;
+      if (isFence(lines[j])) return j;
+    }
     return -1;
   }
 
@@ -40,7 +46,8 @@ const Parser = (() => {
   }
 
   // pages: [{start,end}], toc: [{line,level,title}] — 모두 줄 번호 기준
-  function index(lines) {
+  function index(lines, names) {
+    const stop = l => !!roleOf(l, names);
     const pages = [], toc = [];
     let start = 0, size = 0;
     const cut = i => { if (i > start) { pages.push({ start, end: i }); start = i; size = 0; } };
@@ -50,8 +57,8 @@ const Parser = (() => {
         if (size > PAGE_MIN) cut(i);
         toc.push({ line: i, level: h.level, title: h.text.replace(/[*_`~]/g, '') });
       } else if ((size > PAGE_SOFT && !lines[i].trim()) || size > PAGE_HARD) cut(i);
-      if (FENCE.test(lines[i])) {
-        const c = closeFence(lines, i, lines.length);
+      if (isFence(lines[i])) {
+        const c = closeFence(lines, i, lines.length, stop);
         if (c > 0) { while (i < c) size += lines[i++].length + 1; }
       }
       size += lines[i].length + 1;
@@ -90,28 +97,38 @@ const Parser = (() => {
 
   // "이름: 대사" 줄. 09:32 같은 시각이나 http:// 는 제외
   const WHO = /^\s*([^\s:：*#>|<\[\]()"“”'‘’`~\-•ㄴ└\d][^:：*#>|<"“”`~.,!?]{0,19}?)\s*[:：](?!\/\/|\d)\s*(.*)$/;
+  const roleOf = (l, names) => { const m = names && WHO.exec(l); return m && Object.hasOwn(names, m[1]) ? names[m[1]] : null; };
   const NOT_NAME = new Set(('작성자 시간 현재시간 장소 날짜 일시 제목 내용 이름 나이 성별 직업 상태 위치 날씨 관계 호감도 속마음 생각 감정 기분 ' +
     '복장 의상 상황 현재 목표 메모 요약 댓글 조회수 추천 비고 발신 수신 발신자 수신자 등급 특징 외모 성격 참고 주의').split(' '));
 
   // 먼저 나온 이름 = 캐릭터, 두 번째로 나온 이름 = 유저. auto = {이름: 'char'|'me'}, list = 설정에서 고를 후보
   function speakers(lines, title) {
-    const count = new Map();
+    const count = new Map(), field = new Set(), rest = new Map();
     let first = null, seen = false;
     for (const l of lines) {
       const m = WHO.exec(l);
-      if (m) count.set(m[1], (count.get(m[1]) || 0) + 1);
+      if (m) {
+        count.set(m[1], (count.get(m[1]) || 0) + 1);
+        // "📅 날짜 : ..." 같은 상태창 항목은 말하는 사람이 아니다
+        if (!/^[\p{L}\p{N}]/u.test(m[1]) || /^\s*[^:：]*\s[:：]/.test(l)) field.add(m[1]);
+        const t = /^([^:：*`"“”]{1,40})[:：](?:\s|$)/.exec(m[2]);
+        if (t) { const k = m[1] + '\n' + t[1]; rest.set(k, (rest.get(k) || 0) + 1); }
+      }
       if (!seen && l.trim()) { seen = true; first = m && m[1]; }
     }
     const list = [...count].filter(c => c[1] >= 2).sort((a, b) => b[1] - a[1]);
     // Map은 처음 나온 순서를 유지하므로 ok도 등장 순서다
-    const ok = [...count].filter(c => c[1] >= 3 && !NOT_NAME.has(c[0]));
+    const ok = [...count].filter(c => c[1] >= 3 && !NOT_NAME.has(c[0]) && !field.has(c[0]));
     const a = ok.find(c => c[0] === first) || ok.find(c => title.includes(c[0])) || ok.find(c => c[1] >= 10);
-    if (!a) return { auto: {}, list: list.slice(0, 8) };
+    if (!a) return { auto: {}, tails: {}, list: list.slice(0, 8) };
     // 둘이 번갈아 말하므로, 가끔 나오는 조연은 횟수로 걸러낸다
     const b = ok.find(c => c !== a && c[1] >= a[1] / 2);
     const auto = { [a[0]]: 'char' };
     if (b) auto[b[0]] = 'me';
-    return { auto, list: [a, ...(b ? [b] : []), ...list.filter(c => c[0] !== a[0] && !(b && c[0] === b[0]))].slice(0, 8) };
+    // 이름 안에 쌍점이 있는 경우("1팀: 부제: 대사"): 거의 매번 같은 말이 따라오면 이름의 일부로 본다
+    const tails = {};
+    for (const [k, n] of rest) { const [name, t] = k.split('\n'); if (Object.hasOwn(auto, name) && n >= 3 && n >= count.get(name) * 0.8) tails[name] = t; }
+    return { auto, tails, list: [a, ...(b ? [b] : []), ...list.filter(c => c[0] !== a[0] && !(b && c[0] === b[0]))].slice(0, 8) };
   }
 
   // 여러 줄에 걸친 *지문*은 줄마다 별표를 채워 준다 (빈 줄은 넘지 않음)
@@ -129,9 +146,9 @@ const Parser = (() => {
   }
 
   // 블록마다 data-l(줄 번호)을 붙여서 위치 저장과 목차 이동에 쓴다
-  function render(lines, start, end, nested, names) {
+  function render(lines, start, end, nested, names, tails = {}) {
     // names: {이름: 'char'|'me'}. me의 말은 다음 이름이 나올 때까지 me 클래스를 붙인다
-    const role = l => { const m = names && WHO.exec(l); return m && Object.hasOwn(names, m[1]) ? names[m[1]] : null; };
+    const role = l => roleOf(l, names);
     let me = false;
     if (names) {
       for (let j = start - 1; j >= 0; j--) { const r = role(lines[j]); if (r) { me = r === 'me'; break; } }
@@ -149,15 +166,30 @@ const Parser = (() => {
       if (r) {
         const w = WHO.exec(lines[i]);
         me = r === 'me';
-        add('p', 'who', i, esc(w[1]));
-        lines[i] = w[2];
-        if (!w[2]) continue;
+        const t = Object.hasOwn(tails, w[1]) && w[2].startsWith(tails[w[1]]) && /^\s*[:：]/.test(w[2].slice(tails[w[1]].length)) ? tails[w[1]] : '';
+        add('p', 'who', i, esc(w[1] + (t && ': ' + t)));
+        lines[i] = t ? w[2].slice(t.length).replace(/^\s*[:：]\s*/, '') : w[2];
+        if (!lines[i]) continue;
       }
-      const line = lines[i];
+      let line = lines[i];
       if (!line.trim()) { gap = true; continue; }
-      if (FENCE.test(line)) {
-        const c = closeFence(lines, i, end);
-        if (c > 0) { add('pre', '', i, esc(lines.slice(i + 1, c).join('\n'))); i = c; continue; }
+      if (isFence(line)) {
+        const c = closeFence(lines, i, end, role), at = line.lastIndexOf('```');
+        if (c > 0) {
+          const before = line.slice(0, at).trim(), after = line.slice(at + 3).trim(), k = lines[c].indexOf('```');
+          if (before) add('p', '', i, inline(before));
+          const body = [];
+          if (after && !/^[\w+-]+$/.test(after)) body.push([i, after]); // 영문 한 단어는 언어 이름
+          for (let j = i + 1; j < c; j++) body.push([j, lines[j]]);
+          if (lines[c].slice(0, k).trim()) body.push([c, lines[c].slice(0, k)]);
+          // 줄마다 따로 그려야 위치 저장과 링 이동이 줄 단위로 된다
+          body.forEach(([n, l], x) => add('p', 'code' + (x ? '' : ' first') + (x === body.length - 1 ? ' last' : ''), n, esc(l) || '&#8203;'));
+          lines = lines.slice(); lines[c] = lines[c].slice(k + 3); i = c - 1; // 닫는 줄 뒤에 남은 글
+          if (!lines[c].trim()) i = c;
+          continue;
+        }
+        line = lines[i].replace('```', ''); // 짝이 없는 기호는 지운다
+        if (!line.trim()) continue;
       }
       if (HR.test(line)) { add('hr', '', i, ''); continue; }
       const h = headingOf(line);
@@ -183,6 +215,7 @@ const Parser = (() => {
         add('div', 'li', i, '<span>' + mark + '</span><span>' + inline(m[3]) + '</span>', depth ? 'margin-left:' + depth * 1.2 + 'em' : '');
         continue;
       }
+      if (line !== lines[i]) { add('p', '', i, inline(line.trim())); continue; }
       if (!fix[i]) spanFix(lines, i, end, fix);
       add('p', '', i, inline(fix[i] || line.trim()));
     }
