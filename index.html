@@ -34,12 +34,20 @@
   <button id="prev" class="turn">이전 페이지</button>
   <article id="text"></article>
   <button id="next" class="turn">다음 페이지</button>
+  <div id="mask-top" aria-hidden="true"></div><div id="mask-bottom" aria-hidden="true"></div>
+  <pre id="diag" hidden></pre>
   <div id="mini" aria-hidden="true"></div>
   <div id="bottom" class="bar"><input id="seek" type="range" min="0" max="1000" aria-label="읽는 위치"><span id="pct"></span></div>
 </main>
 
 <dialog id="toc"><div class="sheet"><header><h2>목차</h2><button data-close>닫기</button></header><ol id="toc-list"></ol></div></dialog>
 <dialog id="settings"><div class="sheet"><header><h2>보기 설정</h2><button data-close>닫기</button></header>
+  <p class="label">넘기기</p>
+  <div class="seg two"><button data-set="flow,scroll">스크롤</button><button data-set="flow,page">마우스링</button></div>
+  <div id="ring-box"><p class="label">링 한 번에</p>
+  <div class="seg three"><button data-set="amount,0.25">¼장</button><button data-set="amount,0.5">½장</button><button data-set="amount,1">한 장</button></div>
+  <div class="row" id="wait-row"><span>연속 넘김 막기(초)</span><button data-step="wait,-0.1" aria-label="짧게">−</button><output id="o-wait"></output><button data-step="wait,0.1" aria-label="길게">+</button></div></div>
+  <label class="row"><span>링 신호 확인</span><input id="diag-on" type="checkbox"></label>
   <div class="row"><span>글자 크기</span><button data-step="size,-1" aria-label="글자 작게">−</button><output id="o-size"></output><button data-step="size,1" aria-label="글자 크게">+</button></div>
   <div class="row"><span>줄 간격</span><button data-step="lead,-0.1" aria-label="줄 간격 좁게">−</button><output id="o-lead"></output><button data-step="lead,0.1" aria-label="줄 간격 넓게">+</button></div>
   <div class="row"><span>좌우 여백</span><button data-step="pad,-4" aria-label="여백 좁게">−</button><output id="o-pad"></output><button data-step="pad,4" aria-label="여백 넓게">+</button></div>

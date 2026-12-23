@@ -72,6 +72,14 @@ header{display:flex;align-items:center;justify-content:space-between}
 #text th,#text td{border:1px solid var(--line);padding:.4em .7em;text-align:left;min-width:4.5em}
 #text th{background:var(--soft)}
 #mini{position:fixed;left:0;right:0;bottom:0;z-index:1;background:var(--bg);color:var(--dim);font-size:13px;line-height:18px;text-align:center;font-variant-numeric:tabular-nums;padding:3px 0 max(4px,calc(env(safe-area-inset-bottom) - 12px))}
+#mask-top,#mask-bottom{position:fixed;left:0;right:0;background:var(--bg);display:none;pointer-events:none}
+#mask-top{top:0;height:calc(env(safe-area-inset-top) + 12px)}
+#mask-bottom{bottom:0}
+.paged #mask-top,.paged #mask-bottom{display:block}
+html.paged{overflow:hidden;overscroll-behavior:none}
+.paged #reader{touch-action:none;padding-bottom:100vh}
+.paged .turn{display:none}
+#diag{position:fixed;left:10px;right:10px;top:calc(env(safe-area-inset-top) + 60px);z-index:3;margin:0;padding:10px;background:var(--soft);border:1px solid var(--line);border-radius:10px;font-size:13px;line-height:1.5;white-space:pre-wrap;pointer-events:none;opacity:.92}
 .turn{display:block;width:100%;border:1px solid var(--line);border-radius:10px;margin:24px 0}
 
 dialog{border:0;padding:0;margin:auto auto 0;width:100%;max-width:680px;background:var(--bg);color:var(--fg);border-top:1px solid var(--line);border-radius:16px 16px 0 0;max-height:80vh}
@@ -93,6 +101,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 #names button{border:1px solid var(--line);border-radius:22px;padding:0 14px}
 #names .now{border:2px solid var(--accent);font-weight:600}
 .seg{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.seg.two{grid-template-columns:1fr 1fr}
 .seg.three{grid-template-columns:repeat(3,1fr)}
 .seg button{border:1px solid var(--line);border-radius:10px;padding:0}
 .seg .now{border:2px solid var(--accent);font-weight:600}

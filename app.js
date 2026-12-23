@@ -126,12 +126,14 @@ async function openBook(book) {
   book.at = Date.now();
   $('title').textContent = book.title;
   $('library').hidden = true; $('reader').hidden = false;
-  document.body.classList.remove('reading');
+  document.body.classList.toggle('reading', paged()); // 마우스링 모드에서는 메뉴가 첫 줄을 가리지 않게
+  document.documentElement.classList.toggle('paged', paged());
   history.pushState({ reader: true }, '');
   goLine(book.line);
 }
 
 function showPage(n) {
+  if (anim) { cancelAnimationFrame(anim.id); anim = null; }
   cur.page = n;
   const p = cur.pages[n];
   $('text').innerHTML = Parser.render(cur.lines, p.start, p.end, false, prefs.who === 'inline' ? null : cur.book.names || cur.who.auto);
@@ -139,24 +141,30 @@ function showPage(n) {
   $('next').hidden = n === cur.pages.length - 1;
 }
 function goLine(line) {
+  if (anim) { cancelAnimationFrame(anim.id); anim = null; }
   let n = cur.pages.findIndex(p => line < p.end);
   if (n < 0) n = cur.pages.length - 1;
   if (n !== cur.page) showPage(n);
   if (line <= cur.pages[n].start) scrollTo(0, 0);
+  else if (paged()) {
+    const el = [...$('text').children].filter(e => +e.dataset.l <= line).pop();
+    const first = el && $('text').querySelector(`[data-l="${el.dataset.l}"]`);
+    scrollTo(0, first ? first.getBoundingClientRect().top + scrollY - viewTop() - 4 : 0);
+  }
   else {
     let hit = null;
     for (const el of $('text').children) { if (+el.dataset.l > line) break; if (!hit || el.dataset.l !== hit.dataset.l) hit = el; }
     scrollTo(0, hit ? hit.getBoundingClientRect().top + scrollY - 64 : 0);
   }
-  track();
+  mask(); track();
 }
 // 화면 맨 위에 보이는 블록의 줄 번호 (이분 탐색)
 function topLine() {
-  const els = $('text').children;
+  const els = $('text').children, edge = paged() ? viewTop() + 6 : 66;
   let lo = 0, hi = els.length - 1;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
-    if (els[mid].getBoundingClientRect().bottom > 66) hi = mid; else lo = mid + 1;
+    if (els[mid].getBoundingClientRect().bottom > edge) hi = mid; else lo = mid + 1;
   }
   return els[lo] ? +els[lo].dataset.l : cur.pages[cur.page].start;
 }
@@ -169,7 +177,7 @@ function lineAt(r) {
 }
 function track() {
   if (!cur) return;
-  const atEnd = cur.page === cur.pages.length - 1 && innerHeight + scrollY >= document.documentElement.scrollHeight - 4;
+  const atEnd = cur.page === cur.pages.length - 1 && (paged() ? !cutLine() : innerHeight + scrollY >= document.documentElement.scrollHeight - 4);
   const b = cur.book;
   b.line = topLine();
   b.pct = atEnd ? 100 : Math.min(99, Math.floor(ratio(b.line) * 100));
@@ -195,8 +203,157 @@ const prevPage = toBottom => {
 $('next').onclick = nextPage;
 $('prev').onclick = () => prevPage(false);
 
-// 왼쪽/오른쪽 탭 = 한 화면 넘기기, 가운데 탭 = 메뉴
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
+/* 마우스링 모드: 관성 스크롤을 막고, 줄이 잘리지 않게 정한 만큼만 옮긴다 */
+const paged = () => prefs.flow === 'page';
+const viewTop = () => $('mask-top').offsetHeight;
+const viewBottom = () => innerHeight - $('mini').offsetHeight;
+// 문서 좌표 from~to에 걸친 글줄들. 이름표는 다음 줄과 떨어지지 않게 묶는다
+function textLines(from, to) {
+  const out = []; let label = null;
+  for (const el of $('text').children) {
+    const r = el.getBoundingClientRect(), top = r.top + scrollY, bottom = r.bottom + scrollY;
+    if (bottom < from) continue;
+    if (top > to) break;
+    if (el.classList.contains('who')) { if (r.height) label = top; continue; }
+    let rects = [r];
+    if (!/^(HR|PRE|DIV)$/.test(el.tagName) || el.classList.contains('li')) {
+      const g = document.createRange(); g.selectNodeContents(el);
+      rects = [...g.getClientRects()].filter(x => x.height && x.width);
+    }
+    const lines = [];
+    for (const x of rects.sort((a, b) => a.top - b.top)) {
+      const last = lines[lines.length - 1], t = x.top + scrollY, b = x.bottom + scrollY;
+      if (last && t < last.bottom - x.height / 2) last.bottom = Math.max(last.bottom, b);
+      else lines.push({ top: t, bottom: b });
+    }
+    if (label !== null && lines.length) { lines[0].top = label; label = null; }
+    out.push(...lines);
+  }
+  return out;
+}
+// 화면 아래에 다 들어오지 못한 첫 줄
+const cutLine = () => textLines(scrollY + viewTop(), scrollY + innerHeight + 400).find(l => l.bottom > scrollY + viewBottom() + 1);
+function mask() {
+  if (!paged()) return;
+  const c = cutLine();
+  $('mask-bottom').style.height = Math.max(0, innerHeight - (c ? Math.max(c.top - scrollY - 2, viewTop()) : viewBottom())) + 'px';
+}
+let anim = null; // {to, id}
+function settle() { if (anim) { cancelAnimationFrame(anim.id); scrollTo(0, anim.to); anim = null; } }
+function moveTo(to, smooth) {
+  const from = scrollY, t0 = performance.now();
+  if (!smooth || calm.matches) { scrollTo(0, to); mask(); track(); return; }
+  $('mask-bottom').style.height = $('mini').offsetHeight + 'px';
+  const step = t => {
+    const k = Math.min(1, Math.max(0, (t - t0) / 180));
+    scrollTo(0, from + (to - from) * (1 - (1 - k) ** 3));
+    if (k < 1) anim.id = requestAnimationFrame(step); else { anim = null; mask(); track(); }
+  };
+  anim = { to, id: requestAnimationFrame(step) };
+}
+// amount = 화면의 몇 배를 옮길지 (0.25, 0.5, 1). 글줄 시작에 맞춘다
+function turn(dir, amount = 1) {
+  settle();
+  const vt = viewTop(), room = viewBottom() - vt - 4, here = scrollY;
+  const backTo = end => {
+    const l = textLines(end - room, end).find(x => x.top >= end - room - 1);
+    return (l ? l.top : end - room) - vt - 4;
+  };
+  if (dir > 0) {
+    const c = cutLine();
+    if (!c) return nextPage();
+    let to = c.top - vt - 4;
+    if (amount < 1) {
+      const want = here + room * amount;
+      const l = textLines(here + vt, here + innerHeight).find(x => x.top - vt - 4 >= want - 12);
+      to = l ? Math.min(to, l.top - vt - 4) : want;
+    }
+    if (to <= here + 8) to = here + room * Math.min(amount, 0.9); // 화면보다 긴 표나 코드
+    return moveTo(to, amount < 1);
+  } else {
+    const above = textLines(0, here + vt).filter(l => l.top < here + vt - 1);
+    if (!above.length) {
+      if (!cur.page) return;
+      showPage(cur.page - 1); scrollTo(0, 0);
+      const all = textLines(0, 1e9);
+      scrollTo(0, Math.max(0, backTo(all[all.length - 1].bottom)));
+    } else {
+      let to;
+      if (amount < 1) {
+        const want = here - room * amount;
+        const l = above.find(x => x.top - vt - 4 >= want - 12 && x.top - vt - 4 < here - 8);
+        to = l ? l.top - vt - 4 : want;
+      } else to = Math.min(backTo(here + vt), here - room * 0.5);
+      return moveTo(to < 60 ? 0 : to, amount < 1);
+    }
+  }
+  mask(); track();
+}
+let lastTurn = 0;
+function ringTurn(dir) {
+  const now = Date.now();
+  if (now - lastTurn < prefs.wait * 1000) return;
+  lastTurn = now; document.body.classList.add('reading'); turn(dir, +prefs.amount);
+}
+const busy = e => !cur || document.querySelector('dialog[open]') || (e.target.closest && e.target.closest('.bar'));
+
+// 화면 밀기: 손을 뗄 때까지 한 번만
+let touch = null;
+addEventListener('touchstart', e => {
+  const t = e.touches[0];
+  touch = busy(e) || e.touches.length > 1 ? null : { x: t.clientX, y: t.clientY, at: Date.now(), done: false };
+}, { passive: true });
+addEventListener('touchmove', e => {
+  if (!touch || !paged() || String(getSelection())) return;
+  if (e.cancelable) e.preventDefault();
+  if (touch.done) return;
+  const dx = e.touches[0].clientX - touch.x, dy = e.touches[0].clientY - touch.y;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) return;
+  touch.done = true;
+  ringTurn((Math.abs(dy) >= Math.abs(dx) ? dy : dx) < 0 ? 1 : -1);
+}, { passive: false });
+addEventListener('touchend', e => {
+  if (!touch) return;
+  const t = e.changedTouches[0];
+  note(`터치 이동 x${Math.round(t.clientX - touch.x)} y${Math.round(t.clientY - touch.y)} (${Date.now() - touch.at}ms)`);
+}, { passive: true });
+// 휠: 관성으로 이어지는 신호는 한 번으로 본다. 0.18초 쉬거나 방향이 바뀌면 새 동작
+let wheelAt = 0, wheelDir = 0;
+addEventListener('wheel', e => {
+  if (busy(e)) return;
+  note(`휠 x${Math.round(e.deltaX)} y${Math.round(e.deltaY)}`);
+  if (!paged()) return;
+  if (e.cancelable) e.preventDefault();
+  const d = Math.sign(Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX), now = Date.now();
+  if (!d) return;
+  const fresh = now - wheelAt > 180 || d !== wheelDir;
+  wheelAt = now; wheelDir = d;
+  if (fresh) ringTurn(d);
+}, { passive: false });
+const KEYS = { ArrowDown: 1, ArrowRight: 1, PageDown: 1, ' ': 1, Enter: 1, ArrowUp: -1, ArrowLeft: -1, PageUp: -1 };
+addEventListener('keydown', e => {
+  if (busy(e)) return;
+  note('키 ' + (e.key === ' ' ? 'Space' : e.key));
+  if (!paged() || !Object.hasOwn(KEYS, e.key)) return;
+  e.preventDefault();
+  if (!e.repeat) ringTurn(KEYS[e.key]);
+});
+// 링 신호 확인: 최근 신호를 화면에 보여준다 (저장하지 않음)
+let notes = [], noteAt = 0;
+function note(s) {
+  if ($('diag').hidden) return;
+  const now = Date.now();
+  notes.push(`+${noteAt ? now - noteAt : 0}ms  ${s}`); noteAt = now;
+  notes = notes.slice(-10); $('diag').textContent = notes.join('\n');
+}
+$('diag-on').onchange = () => {
+  $('diag').hidden = !$('diag-on').checked; notes = []; noteAt = 0;
+  $('diag').textContent = '설정을 닫고 링을 한 번 굴려봐';
+};
+addEventListener('resize', () => { if (cur && paged()) goLine(cur.book.line); });
+
+// 왼쪽/오른쪽 탭 = 한 화면 넘기기, 가운데 탭 = 메뉴
 let glide = { to: 0, until: 0 }; // 빠르게 연달아 탭해도 한 화면씩 정확히 넘어가게
 function slide(d) {
   const now = Date.now(), max = document.documentElement.scrollHeight - innerHeight;
@@ -209,6 +366,7 @@ $('reader').addEventListener('click', e => {
   const x = e.clientX / innerWidth, step = innerHeight * 0.85;
   if (x > 0.25 && x < 0.75) return void document.body.classList.toggle('reading');
   document.body.classList.add('reading');
+  if (paged()) return turn(x >= 0.75 ? 1 : -1);
   if (x >= 0.75) {
     if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4) nextPage(); else slide(step);
   } else if (scrollY <= 0) prevPage(true); else slide(-step);
@@ -221,9 +379,11 @@ $('back').onclick = () => history.back();
 addEventListener('popstate', async () => {
   if (!cur) return;
   document.querySelectorAll('dialog[open]').forEach(d => d.close());
-  await save(); cur = null;
+  settle(); await save(); cur = null;
   $('reader').hidden = true; $('library').hidden = false; $('text').replaceChildren();
-  document.body.classList.remove('reading'); scrollTo(0, 0); showLibrary();
+  document.body.classList.remove('reading'); document.documentElement.classList.remove('paged');
+  $('diag').hidden = true; $('diag-on').checked = false;
+  scrollTo(0, 0); showLibrary();
 });
 
 /* ---------- 목차, 설정 ---------- */
@@ -264,14 +424,16 @@ document.querySelectorAll('dialog').forEach(d => d.addEventListener('click', e =
   if (e.target === d || e.target.closest('[data-close]')) d.close();
 }));
 
-const LIMIT = { size: [14, 32], lead: [1.3, 2.6], pad: [2, 50] };
-let prefs = { size: 17, lead: 2.1, pad: 10, bold: true, act: 'italic', who: 'top', theme: 'dark' };
+const LIMIT = { size: [14, 32], lead: [1.3, 2.6], pad: [2, 50], wait: [0.1, 2] };
+let prefs = { size: 17, lead: 2.1, pad: 10, bold: true, act: 'italic', who: 'top', flow: 'scroll', amount: '0.25', wait: 0.3, theme: 'dark' };
 try { prefs = { ...prefs, ...JSON.parse(localStorage.prefs || '{}') }; } catch {}
 const darkMq = matchMedia('(prefers-color-scheme: dark)');
 function applyPrefs() {
   const line = cur && cur.book.line, r = document.documentElement;
   r.dataset.theme = prefs.theme === 'auto' ? (darkMq.matches ? 'dark' : 'light') : prefs.theme;
   r.style.setProperty('--size', prefs.size + 'px');
+  r.classList.toggle('paged', !!cur && paged());
+  $('o-wait').textContent = prefs.wait.toFixed(1); $('ring-box').hidden = !paged();
   r.dataset.act = prefs.act; r.dataset.who = prefs.who;
   r.style.setProperty('--weight', prefs.bold ? 600 : 400); $('bold').checked = prefs.bold;
   r.style.setProperty('--lead', prefs.lead);
