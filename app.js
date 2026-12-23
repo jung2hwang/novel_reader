@@ -37,6 +37,17 @@ function toast(msg) {
 }
 
 /* ---------- 서재 ---------- */
+let sel = null; // 마우스링으로 고른 책
+function markSel() {
+  for (const li of $('books').children) li.classList.toggle('sel', paged() && li.dataset.id === sel);
+}
+function moveSel(d) {
+  const items = [...$('books').children], i = items.findIndex(li => li.dataset.id === sel);
+  const to = items[Math.max(0, Math.min(items.length - 1, i + d))];
+  if (!to) return;
+  sel = to.dataset.id; markSel();
+  if (to === items[0]) scrollTo(0, 0); else to.scrollIntoView({ block: 'nearest' });
+}
 async function showLibrary() {
   const all = (await allBooks()).sort((a, b) => b.at - a.at || a.title.localeCompare(b.title, 'ko', { numeric: true }));
   $('empty').hidden = all.length > 0;
@@ -45,6 +56,7 @@ async function showLibrary() {
   const books = all.filter(b => b.title.toLowerCase().includes(q));
   $('books').replaceChildren(...books.map(b => {
     const li = document.createElement('li');
+    li.dataset.id = b.id;
     const open = document.createElement('button'), del = document.createElement('button');
     const name = document.createElement('b'), info = document.createElement('small');
     open.className = 'open'; del.className = 'del';
@@ -64,6 +76,8 @@ async function showLibrary() {
     li.append(open, del);
     return li;
   }));
+  if (![...$('books').children].some(li => li.dataset.id === sel)) sel = books[0] && books[0].id;
+  markSel();
 }
 
 // 같은 이름의 책이 있으면: 내용이 같으면 건너뛰고, 이어 쓴 파일이면 읽던 위치를 두고 본문만 바꾼다
@@ -115,7 +129,14 @@ $('find').oninput = () => showLibrary();
 /* ---------- 읽기 ---------- */
 let cur = null; // {book, lines, pages, toc, page}
 
+let opening = false;
 async function openBook(book) {
+  if (opening || cur) return;
+  opening = true;
+  try { await loadBook(book); } finally { opening = false; }
+}
+async function loadBook(book) {
+  sel = book.id;
   const text = await getText(book.id);
   if (text === undefined) return toast('본문을 찾지 못했어. 파일을 다시 추가해줘.');
   const lines = text.split('\n');
@@ -291,33 +312,66 @@ function turn(dir, amount = 1) {
   mask(); track();
 }
 let lastTurn = 0;
-function ringTurn(dir) {
+function tooSoon() {
   const now = Date.now();
-  if (now - lastTurn < prefs.wait * 1000) return;
-  lastTurn = now; document.body.classList.add('reading'); turn(dir, +prefs.amount);
+  if (now - lastTurn < prefs.wait * 1000) return true;
+  lastTurn = now; return false;
+}
+function ringTurn(dir) {
+  if (tooSoon()) return;
+  document.body.classList.add('reading'); turn(dir, +prefs.amount);
 }
 const busy = e => !cur || document.querySelector('dialog[open]') || (e.target.closest && e.target.closest('.bar'));
 
-// 화면 밀기: 손을 뗄 때까지 한 번만
+/* 화면 밀기. JX-11 신호: 휠 = 세로 약 ±300px, ◁▷ 버튼 = 가로 ±312px, 옆으로 흔들림 없이 0.3초 안에 끝난다.
+   책: 세로와 왼쪽은 24px에서 바로 넘기고, 오른쪽은 손을 뗄 때 링이면 서재로, 손가락이면 이전으로 간다.
+   서재: 링이면 책 고르기, 손가락이면 평소처럼 스크롤한다. */
+const isRing = (dx, dy, ms) => Math.min(Math.abs(dx), Math.abs(dy)) < 1.5 && Math.max(Math.abs(dx), Math.abs(dy)) >= 200 && ms < 500;
 let touch = null;
 addEventListener('touchstart', e => {
   const t = e.touches[0];
-  touch = busy(e) || e.touches.length > 1 ? null : { x: t.clientX, y: t.clientY, at: Date.now(), done: false };
+  const skip = e.touches.length > 1 || document.querySelector('dialog[open]') || (cur ? busy(e) : !paged());
+  touch = skip ? null : { x: t.clientX, y: t.clientY, last: t.clientY, at: Date.now(), inBook: !!cur, done: false, mode: '' };
 }, { passive: true });
 addEventListener('touchmove', e => {
   if (!touch || !paged() || String(getSelection())) return;
+  const t = e.touches[0], dx = t.clientX - touch.x, dy = t.clientY - touch.y;
+  if (!touch.inBook) {
+    const straight = Math.min(Math.abs(dx), Math.abs(dy)) < 1.5;
+    if (!touch.mode) touch.mode = straight ? 'ring' : 'native';
+    if (touch.mode === 'native') return;
+    if (e.cancelable) e.preventDefault();
+    if (touch.mode === 'ring' && (!straight || Date.now() - touch.at > 500)) touch.mode = 'hand'; // 손가락이었으면 따라 움직인다
+    if (touch.mode === 'hand') { scrollBy(0, touch.last - t.clientY); touch.last = t.clientY; }
+    return;
+  }
   if (e.cancelable) e.preventDefault();
-  if (touch.done) return;
-  const dx = e.touches[0].clientX - touch.x, dy = e.touches[0].clientY - touch.y;
-  if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) return;
+  if (touch.done || Math.max(Math.abs(dx), Math.abs(dy)) < 24) return;
   touch.done = true;
-  ringTurn((Math.abs(dy) >= Math.abs(dx) ? dy : dx) < 0 ? 1 : -1);
+  if (Math.abs(dy) >= Math.abs(dx)) ringTurn(dy < 0 ? 1 : -1);
+  else if (dx < 0) ringTurn(1);
+  else touch.mode = 'right';
 }, { passive: false });
 addEventListener('touchend', e => {
   if (!touch) return;
-  const t = e.changedTouches[0];
-  note(`터치 이동 x${Math.round(t.clientX - touch.x)} y${Math.round(t.clientY - touch.y)} (${Date.now() - touch.at}ms)`);
+  const t = e.changedTouches[0], dx = t.clientX - touch.x, dy = t.clientY - touch.y, ms = Date.now() - touch.at, was = touch;
+  touch = null;
+  note(`터치 이동 x${Math.round(dx)} y${Math.round(dy)} (${ms}ms)`);
+  if (!paged() || was.inBook !== !!cur) return;
+  const ring = isRing(dx, dy, ms);
+  if (was.inBook) {
+    if (was.mode !== 'right') return;
+    if (!ring) return ringTurn(-1);
+    if (!tooSoon()) { lastTurn += 500; history.back(); }
+  } else if (ring) {
+    if (Math.abs(dy) > Math.abs(dx)) { if (!tooSoon()) moveSel(dy < 0 ? 1 : -1); }
+    else if (dx < 0 && !tooSoon()) {
+      const li = [...$('books').children].find(x => x.dataset.id === sel);
+      if (li) { lastTurn += 500; li.querySelector('.open').click(); } // 두 번 눌려도 책장이 넘어가지 않게
+    }
+  }
 }, { passive: true });
+addEventListener('touchcancel', () => { touch = null; }, { passive: true });
 // 휠: 관성으로 이어지는 신호는 한 번으로 본다. 0.18초 쉬거나 방향이 바뀌면 새 동작
 let wheelAt = 0, wheelDir = 0;
 addEventListener('wheel', e => {
@@ -433,6 +487,8 @@ function applyPrefs() {
   applyColors();
   r.style.setProperty('--size', prefs.size + 'px');
   r.classList.toggle('paged', !!cur && paged());
+  document.querySelectorAll('.ring-btn').forEach(b => b.setAttribute('aria-pressed', paged()));
+  markSel();
   $('o-wait').textContent = prefs.wait.toFixed(1); $('ring-box').hidden = !paged();
   r.dataset.act = prefs.act; r.dataset.who = prefs.who;
   r.style.setProperty('--weight', prefs.bold ? 600 : 400); $('bold').checked = prefs.bold;
@@ -522,6 +578,10 @@ document.querySelectorAll('[data-step]').forEach(b => b.onclick = () => {
 document.querySelectorAll('[data-set]').forEach(b => b.onclick = () => setPref(...b.dataset.set.split(',')));
 $('bold').onchange = () => setPref('bold', $('bold').checked);
 darkMq.addEventListener('change', applyPrefs);
+document.querySelectorAll('.ring-btn').forEach(b => b.onclick = () => {
+  setPref('flow', paged() ? 'scroll' : 'page');
+  toast(paged() ? '마우스링 켬' : '마우스링 끔');
+});
 
 /* ---------- 시작 ---------- */
 history.scrollRestoration = 'manual';

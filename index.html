@@ -16,6 +16,7 @@
 <body>
 <main id="library">
   <header><h1>서재</h1><div class="adds">
+    <button class="ring-btn" aria-label="마우스링"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="6"/><path d="M12 6.5v4"/></svg></button>
     <label class="primary quiet">파일 추가<input id="file" type="file" multiple accept=".txt,.md,.markdown,text/plain,text/markdown"></label>
     <label class="primary">폴더 가져오기<input id="folder" type="file" multiple webkitdirectory></label>
   </div></header>
@@ -29,7 +30,7 @@
 <main id="reader" hidden>
   <div id="top" class="bar">
     <button id="back">서재</button><span id="title"></span>
-    <button id="toc-btn">목차</button><button id="set-btn" aria-label="보기 설정">가</button>
+    <button id="toc-btn">목차</button><button class="ring-btn" aria-label="마우스링"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="6"/><path d="M12 6.5v4"/></svg></button><button id="set-btn" aria-label="보기 설정">가</button>
   </div>
   <button id="prev" class="turn">이전 페이지</button>
   <article id="text"></article>
@@ -46,6 +47,7 @@
   <div class="seg two"><button data-set="flow,scroll">스크롤</button><button data-set="flow,page">마우스링</button></div>
   <div id="ring-box"><p class="label">링 한 번에</p>
   <div class="seg three"><button data-set="amount,0.25">¼장</button><button data-set="amount,0.5">½장</button><button data-set="amount,1">한 장</button></div>
+  <p class="note">◁ 버튼: 서재로. 서재에서는 휠로 책을 고르고 ▷ 버튼으로 열어.</p>
   <div class="row" id="wait-row"><span>연속 넘김 막기(초)</span><button data-step="wait,-0.1" aria-label="짧게">−</button><output id="o-wait"></output><button data-step="wait,0.1" aria-label="길게">+</button></div></div>
   <label class="row"><span>링 신호 확인</span><input id="diag-on" type="checkbox"></label>
   <div class="row"><span>글자 크기</span><button data-step="size,-1" aria-label="글자 작게">−</button><output id="o-size"></output><button data-step="size,1" aria-label="글자 크게">+</button></div>

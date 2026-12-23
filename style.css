@@ -135,3 +135,11 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 #pick{width:56px;padding:4px}
 #hex{flex:1;min-width:0;font:inherit;font-size:16px;text-align:center}
 .custom button{background:var(--soft);border-radius:10px;font-size:15px;white-space:nowrap}
+
+.ring-btn{display:flex;align-items:center;justify-content:center;min-width:44px;padding:0 8px;color:var(--dim)}
+.ring-btn svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+.ring-btn[aria-pressed=true]{color:var(--accent)}
+.ring-btn[aria-pressed=true] rect{fill:var(--accent)}
+.ring-btn[aria-pressed=true] path{stroke:var(--on)}
+#books li{scroll-margin:100px 0}
+#books .sel{background:var(--soft);box-shadow:-10px 0 0 var(--soft),10px 0 0 var(--soft),-13px 0 0 var(--accent)}
