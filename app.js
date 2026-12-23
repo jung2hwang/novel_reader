@@ -1,0 +1,306 @@
+'use strict';
+const $ = id => document.getElementById(id);
+
+/* ---------- 저장소 ---------- */
+const dbReady = new Promise((ok, no) => {
+  const r = indexedDB.open('novel-reader', 1);
+  r.onupgradeneeded = () => {
+    r.result.createObjectStore('books', { keyPath: 'id' }); // 제목, 읽던 줄
+    r.result.createObjectStore('texts');                     // 본문
+  };
+  r.onsuccess = () => ok(r.result);
+  r.onerror = () => no(r.error);
+});
+async function tx(stores, mode, fn) {
+  const db = await dbReady;
+  return new Promise((ok, no) => {
+    const t = db.transaction(stores, mode), req = fn(t);
+    t.oncomplete = () => ok(req && req.result);
+    t.onerror = t.onabort = () => no(t.error);
+  });
+}
+const allBooks = () => tx(['books'], 'readonly', t => t.objectStore('books').getAll());
+const getText = id => tx(['texts'], 'readonly', t => t.objectStore('texts').get(id));
+const putBook = b => tx(['books'], 'readwrite', t => { t.objectStore('books').put(b); });
+const addBook = (b, text) => tx(['books', 'texts'], 'readwrite', t => {
+  t.objectStore('books').put(b); t.objectStore('texts').put(text, b.id);
+});
+const delBook = id => tx(['books', 'texts'], 'readwrite', t => {
+  t.objectStore('books').delete(id); t.objectStore('texts').delete(id);
+});
+
+let toastTimer;
+function toast(msg) {
+  const s = document.createElement('span');
+  s.textContent = msg; $('toast').replaceChildren(s);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').replaceChildren(), 3500);
+}
+
+/* ---------- 서재 ---------- */
+async function showLibrary() {
+  const all = (await allBooks()).sort((a, b) => b.at - a.at || a.title.localeCompare(b.title, 'ko', { numeric: true }));
+  $('empty').hidden = all.length > 0;
+  $('find').hidden = all.length < 8;
+  const q = $('find').hidden ? '' : $('find').value.trim().toLowerCase();
+  const books = all.filter(b => b.title.toLowerCase().includes(q));
+  $('books').replaceChildren(...books.map(b => {
+    const li = document.createElement('li');
+    const open = document.createElement('button'), del = document.createElement('button');
+    const name = document.createElement('b'), info = document.createElement('small');
+    open.className = 'open'; del.className = 'del';
+    name.textContent = b.title;
+    const dir = (b.key || '').split('/').slice(0, -1).join('/');
+    info.textContent = (dir ? dir + ' · ' : '') + (b.pct ? b.pct + '% 읽음' : '아직 안 읽음');
+    const bar = document.createElement('progress');
+    bar.max = 100; bar.value = b.pct; bar.setAttribute('aria-hidden', 'true');
+    open.append(name, info, bar);
+    open.onclick = () => openBook(b);
+    del.textContent = '삭제';
+    del.setAttribute('aria-label', b.title + ' 삭제');
+    del.onclick = async () => {
+      if (!confirm(`‘${b.title}’을 서재에서 지울까? 폰에 있는 원본 파일은 그대로야.`)) return;
+      await delBook(b.id); showLibrary();
+    };
+    li.append(open, del);
+    return li;
+  }));
+}
+
+// 같은 이름의 책이 있으면: 내용이 같으면 건너뛰고, 이어 쓴 파일이면 읽던 위치를 두고 본문만 바꾼다
+async function importOne(f, known, now) {
+  const path = (f.webkitRelativePath || '').split('/').slice(1).join('/') || f.name;
+  const key = path.normalize('NFC');
+  const same = known.filter(b => (b.key || b.title + '.txt') === key);
+  if (same.some(b => b.size === f.size && b.mtime === f.lastModified)) return 'same';
+  const text = Parser.decode(await f.arrayBuffer());
+  if (!text.trim()) throw new Error('빈 파일');
+  const stamp = { key, size: f.size, mtime: f.lastModified };
+  for (const b of same) {
+    const old = await getText(b.id);
+    if (old === undefined) continue;
+    if (old === text) { await putBook(Object.assign(b, stamp)); return 'same'; }
+    if (old.slice(0, 200) === text.slice(0, 200)) {
+      const pct = Math.min(99, Math.floor(b.pct * old.length / text.length));
+      await addBook(Object.assign(b, stamp, { pct }), text); return 'updated';
+    }
+  }
+  const book = { id: now + '-' + Math.random().toString(36).slice(2), title: key.split('/').pop().replace(/\.(txt|md|markdown)$/i, ''), at: now, line: 0, pct: 0, ...stamp };
+  await addBook(book, text); known.push(book);
+  return 'added';
+}
+async function importFiles(e) {
+  const input = e.target;
+  // 다 읽은 뒤에 비워야 같은 폴더를 다시 골라도 change가 일어난다
+  try { await importAll(input); } finally { input.value = ''; }
+}
+async function importAll(input) {
+  const files = [...input.files].filter(f => /\.(txt|md|markdown)$/i.test(f.name) && !f.name.startsWith('.'));
+  if (!input.files.length) return;
+  if (!files.length) return toast('txt 파일을 찾지 못했어.');
+  const n = { added: 0, updated: 0, same: 0 }, failed = [], now = Date.now(), known = await allBooks();
+  for (const [i, f] of files.entries()) {
+    if (files.length > 5) toast(`가져오는 중 ${i + 1}/${files.length}`);
+    try { n[await importOne(f, known, now)]++; }
+    catch (err) { console.error(err); failed.push(f.name.normalize('NFC')); }
+  }
+  let msg = [n.added && `새 책 ${n.added}권`, n.updated && `바뀐 책 ${n.updated}권`, n.same && `그대로 ${n.same}권`].filter(Boolean).join(', ');
+  if (failed.length) msg += (msg ? '. ' : '') + '가져오지 못한 파일: ' + failed.slice(0, 3).join(', ') + (failed.length > 3 ? ` 외 ${failed.length - 3}개` : '');
+  toast(msg);
+  if (n.added && navigator.storage?.persist) navigator.storage.persist().catch(() => {});
+  showLibrary();
+}
+$('file').onchange = $('folder').onchange = importFiles;
+$('find').oninput = () => showLibrary();
+
+/* ---------- 읽기 ---------- */
+let cur = null; // {book, lines, pages, toc, page}
+
+async function openBook(book) {
+  const text = await getText(book.id);
+  if (text === undefined) return toast('본문을 찾지 못했어. 파일을 다시 추가해줘.');
+  const lines = text.split('\n');
+  // at[i] = i번째 줄 앞까지의 글자 수. 퍼센트를 글자 기준으로 계산한다
+  const at = new Float64Array(lines.length + 1);
+  lines.forEach((l, i) => { at[i + 1] = at[i] + l.length + 1; });
+  cur = { book, lines, at, ...Parser.index(lines), page: -1, who: Parser.speakers(lines, book.title) };
+  book.at = Date.now();
+  $('title').textContent = book.title;
+  $('library').hidden = true; $('reader').hidden = false;
+  document.body.classList.remove('reading');
+  history.pushState({ reader: true }, '');
+  goLine(book.line);
+}
+
+function showPage(n) {
+  cur.page = n;
+  const p = cur.pages[n];
+  $('text').innerHTML = Parser.render(cur.lines, p.start, p.end, false, prefs.who === 'inline' ? null : cur.book.names || cur.who.auto);
+  $('prev').hidden = n === 0;
+  $('next').hidden = n === cur.pages.length - 1;
+}
+function goLine(line) {
+  let n = cur.pages.findIndex(p => line < p.end);
+  if (n < 0) n = cur.pages.length - 1;
+  if (n !== cur.page) showPage(n);
+  if (line <= cur.pages[n].start) scrollTo(0, 0);
+  else {
+    let hit = null;
+    for (const el of $('text').children) { if (+el.dataset.l > line) break; if (!hit || el.dataset.l !== hit.dataset.l) hit = el; }
+    scrollTo(0, hit ? hit.getBoundingClientRect().top + scrollY - 64 : 0);
+  }
+  track();
+}
+// 화면 맨 위에 보이는 블록의 줄 번호 (이분 탐색)
+function topLine() {
+  const els = $('text').children;
+  let lo = 0, hi = els.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (els[mid].getBoundingClientRect().bottom > 66) hi = mid; else lo = mid + 1;
+  }
+  return els[lo] ? +els[lo].dataset.l : cur.pages[cur.page].start;
+}
+const ratio = line => cur.at[line] / cur.at[cur.lines.length];
+function lineAt(r) {
+  const want = r * cur.at[cur.lines.length];
+  let lo = 0, hi = cur.lines.length - 1;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (cur.at[m] <= want) lo = m; else hi = m - 1; }
+  return lo;
+}
+function track() {
+  if (!cur) return;
+  const atEnd = cur.page === cur.pages.length - 1 && innerHeight + scrollY >= document.documentElement.scrollHeight - 4;
+  const b = cur.book;
+  b.line = topLine();
+  b.pct = atEnd ? 100 : Math.min(99, Math.floor(ratio(b.line) * 100));
+  $('pct').textContent = $('mini').textContent = b.pct + '%';
+  if (document.activeElement !== $('seek') || !seeking) $('seek').value = atEnd ? 1000 : ratio(b.line) * 1000;
+  clearTimeout(saveTimer); saveTimer = setTimeout(save, 300);
+}
+let saveTimer, seeking = false, ticking = false;
+function save() { clearTimeout(saveTimer); if (cur) return putBook(cur.book).catch(e => { console.error(e); toast('읽던 위치를 저장하지 못했어'); }); }
+
+addEventListener('scroll', () => {
+  if (!cur || ticking) return;
+  ticking = true; requestAnimationFrame(() => { ticking = false; track(); });
+}, { passive: true });
+document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+
+const nextPage = () => { if (cur.page < cur.pages.length - 1) goLine(cur.pages[cur.page + 1].start); };
+const prevPage = toBottom => {
+  if (!cur.page) return;
+  showPage(cur.page - 1);
+  scrollTo(0, toBottom ? document.documentElement.scrollHeight : 0); track();
+};
+$('next').onclick = nextPage;
+$('prev').onclick = () => prevPage(false);
+
+// 왼쪽/오른쪽 탭 = 한 화면 넘기기, 가운데 탭 = 메뉴
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+let glide = { to: 0, until: 0 }; // 빠르게 연달아 탭해도 한 화면씩 정확히 넘어가게
+function slide(d) {
+  const now = Date.now(), max = document.documentElement.scrollHeight - innerHeight;
+  const to = Math.max(0, Math.min(max, (now < glide.until ? glide.to : scrollY) + d));
+  glide = { to, until: now + 400 };
+  scrollTo({ top: to, behavior: calm.matches ? 'auto' : 'smooth' });
+}
+$('reader').addEventListener('click', e => {
+  if (e.target.closest('a,button,.bar') || String(getSelection())) return;
+  const x = e.clientX / innerWidth, step = innerHeight * 0.85;
+  if (x > 0.25 && x < 0.75) return void document.body.classList.toggle('reading');
+  document.body.classList.add('reading');
+  if (x >= 0.75) {
+    if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4) nextPage(); else slide(step);
+  } else if (scrollY <= 0) prevPage(true); else slide(-step);
+});
+
+$('seek').oninput = () => { seeking = true; $('pct').textContent = Math.round($('seek').value / 10) + '%'; };
+$('seek').onchange = () => { seeking = false; goLine(lineAt($('seek').value / 1000)); };
+
+$('back').onclick = () => history.back();
+addEventListener('popstate', async () => {
+  if (!cur) return;
+  document.querySelectorAll('dialog[open]').forEach(d => d.close());
+  await save(); cur = null;
+  $('reader').hidden = true; $('library').hidden = false; $('text').replaceChildren();
+  document.body.classList.remove('reading'); scrollTo(0, 0); showLibrary();
+});
+
+/* ---------- 목차, 설정 ---------- */
+$('toc-btn').onclick = () => {
+  const items = cur.toc.length ? cur.toc : cur.pages.map((p, i) => ({ line: p.start, level: 1, title: (i + 1) + '페이지' }));
+  let now = -1;
+  items.forEach((t, i) => { if (t.line <= cur.book.line) now = i; });
+  $('toc-list').replaceChildren(...items.map((t, i) => {
+    const li = document.createElement('li'), b = document.createElement('button');
+    b.textContent = t.title; b.style.paddingLeft = (Math.min(t.level, 4) - 1) * 14 + 'px';
+    if (i === now) b.className = 'now';
+    b.onclick = () => { $('toc').close(); goLine(t.line); };
+    li.append(b); return li;
+  }));
+  $('toc').showModal();
+  $('toc-list').querySelector('.now')?.scrollIntoView({ block: 'center' });
+};
+$('set-btn').onclick = () => { showNames(); $('settings').showModal(); };
+function redraw() { const line = cur.book.line; showPage(cur.page); goLine(line); }
+function showNames() {
+  const names = { ...(cur.book.names || cur.who.auto) };
+  const NEXT = { char: 'me', me: undefined, undefined: 'char' }, LABEL = { char: '캐릭터', me: '유저' };
+  $('names-box').hidden = prefs.who === 'inline' || !cur.who.list.length;
+  $('names').replaceChildren(...cur.who.list.map(([name, count]) => {
+    const b = document.createElement('button');
+    const role = Object.hasOwn(names, name) ? names[name] : undefined;
+    b.textContent = role ? `${name} · ${LABEL[role]}` : `${name} (${count}번)`;
+    b.classList.toggle('now', !!role);
+    b.onclick = () => {
+      const next = NEXT[role];
+      if (next) names[name] = next; else delete names[name];
+      cur.book.names = names; showNames(); redraw(); save();
+    };
+    return b;
+  }));
+}
+document.querySelectorAll('dialog').forEach(d => d.addEventListener('click', e => {
+  if (e.target === d || e.target.closest('[data-close]')) d.close();
+}));
+
+const LIMIT = { size: [14, 32], lead: [1.3, 2.6], pad: [2, 50] };
+let prefs = { size: 17, lead: 2.1, pad: 10, bold: true, act: 'italic', who: 'top', theme: 'dark' };
+try { prefs = { ...prefs, ...JSON.parse(localStorage.prefs || '{}') }; } catch {}
+const darkMq = matchMedia('(prefers-color-scheme: dark)');
+function applyPrefs() {
+  const line = cur && cur.book.line, r = document.documentElement;
+  r.dataset.theme = prefs.theme === 'auto' ? (darkMq.matches ? 'dark' : 'light') : prefs.theme;
+  r.style.setProperty('--size', prefs.size + 'px');
+  r.dataset.act = prefs.act; r.dataset.who = prefs.who;
+  r.style.setProperty('--weight', prefs.bold ? 600 : 400); $('bold').checked = prefs.bold;
+  r.style.setProperty('--lead', prefs.lead);
+  r.style.setProperty('--pad', prefs.pad + 'px');
+  document.querySelector('meta[name=theme-color]').content = getComputedStyle(r).getPropertyValue('--bg').trim();
+  $('o-size').textContent = prefs.size; $('o-lead').textContent = prefs.lead.toFixed(1); $('o-pad').textContent = prefs.pad;
+  document.querySelectorAll('[data-set]').forEach(b => {
+    const [k, v] = b.dataset.set.split(','), on = prefs[k] === v;
+    b.classList.toggle('now', on); b.setAttribute('aria-pressed', on);
+  });
+  if (cur) { cur.book.line = line; showNames(); redraw(); }
+}
+function setPref(k, v) { prefs[k] = v; localStorage.prefs = JSON.stringify(prefs); applyPrefs(); }
+document.querySelectorAll('[data-step]').forEach(b => b.onclick = () => {
+  const [k, d] = b.dataset.step.split(',');
+  setPref(k, Math.min(LIMIT[k][1], Math.max(LIMIT[k][0], Math.round((prefs[k] + +d) * 10) / 10)));
+});
+document.querySelectorAll('[data-set]').forEach(b => b.onclick = () => setPref(...b.dataset.set.split(',')));
+$('bold').onchange = () => setPref('bold', $('bold').checked);
+darkMq.addEventListener('change', applyPrefs);
+
+/* ---------- 시작 ---------- */
+history.scrollRestoration = 'manual';
+$('install').hidden = navigator.standalone !== false; // iOS Safari 탭에서만 false
+applyPrefs();
+showLibrary().catch(e => { console.error(e); toast('저장소를 열지 못했어. 개인정보 보호 탭인지 확인해줘.'); });
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js')
+    .then(() => navigator.serviceWorker.ready)
+    .then(() => { $('offline').textContent = '오프라인 준비 완료. 이제 인터넷 없이 열려.'; })
+    .catch(e => { console.error(e); $('offline').textContent = '오프라인 저장에 실패했어. 인터넷에 연결하고 다시 열어줘.'; });
+} else $('offline').textContent = '이 주소에서는 오프라인 저장을 쓸 수 없어. https 주소로 열어줘.';

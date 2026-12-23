@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="소설 리더">
+<meta name="format-detection" content="telephone=no,date=no,address=no,email=no">
+<meta name="theme-color" content="#ffffff">
+<title>소설 리더</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="library">
+  <header><h1>서재</h1><div class="adds">
+    <label class="primary quiet">파일 추가<input id="file" type="file" multiple accept=".txt,.md,.markdown,text/plain,text/markdown"></label>
+    <label class="primary">폴더 가져오기<input id="folder" type="file" multiple webkitdirectory></label>
+  </div></header>
+  <input id="find" type="search" placeholder="제목 찾기" aria-label="제목 찾기" hidden>
+  <p id="install" class="note" hidden>먼저 Safari 공유 버튼에서 ‘홈 화면에 추가’를 누르고, 홈 화면 아이콘으로 열어서 파일을 추가해. 여기서 추가한 파일은 홈 화면 앱에 안 보여.</p>
+  <ul id="books"></ul>
+  <p id="empty" class="note" hidden>아직 책이 없어. ‘폴더 가져오기’를 누르고 나의 iPhone에서 Text Viewer 폴더를 골라줘.</p>
+  <p id="offline" class="note">오프라인 준비 중…</p>
+</main>
+
+<main id="reader" hidden>
+  <div id="top" class="bar">
+    <button id="back">서재</button><span id="title"></span>
+    <button id="toc-btn">목차</button><button id="set-btn" aria-label="보기 설정">가</button>
+  </div>
+  <button id="prev" class="turn">이전 페이지</button>
+  <article id="text"></article>
+  <button id="next" class="turn">다음 페이지</button>
+  <div id="mini" aria-hidden="true"></div>
+  <div id="bottom" class="bar"><input id="seek" type="range" min="0" max="1000" aria-label="읽는 위치"><span id="pct"></span></div>
+</main>
+
+<dialog id="toc"><div class="sheet"><header><h2>목차</h2><button data-close>닫기</button></header><ol id="toc-list"></ol></div></dialog>
+<dialog id="settings"><div class="sheet"><header><h2>보기 설정</h2><button data-close>닫기</button></header>
+  <div class="row"><span>글자 크기</span><button data-step="size,-1" aria-label="글자 작게">−</button><output id="o-size"></output><button data-step="size,1" aria-label="글자 크게">+</button></div>
+  <div class="row"><span>줄 간격</span><button data-step="lead,-0.1" aria-label="줄 간격 좁게">−</button><output id="o-lead"></output><button data-step="lead,0.1" aria-label="줄 간격 넓게">+</button></div>
+  <div class="row"><span>좌우 여백</span><button data-step="pad,-4" aria-label="여백 좁게">−</button><output id="o-pad"></output><button data-step="pad,4" aria-label="여백 넓게">+</button></div>
+  <label class="row"><span>굵은 글씨</span><input id="bold" type="checkbox"></label>
+  <p class="label">“이름: ” 표시</p>
+  <div class="seg three"><button data-set="who,top">채팅처럼</button><button data-set="who,hide">이름 숨김</button><button data-set="who,inline">원래대로</button></div>
+  <div id="names-box"><p class="label">누가 누구인지 (누르면 바뀜, 이 책만)</p><div id="names"></div></div>
+  <p class="label">별표로 감싼 *지문*</p>
+  <div class="seg three"><button data-set="act,italic">기울임</button><button data-set="act,dim">흐리게만</button><button data-set="act,plain">본문처럼</button></div>
+  <p class="label">배경</p>
+  <div class="seg"><button data-set="theme,auto">자동</button><button data-set="theme,light">밝게</button><button data-set="theme,sepia">종이</button><button data-set="theme,dark">어둡게</button></div>
+</div></dialog>
+<div id="toast" role="status"></div>
+<script src="parser.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
